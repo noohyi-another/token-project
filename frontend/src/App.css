@@ -1,0 +1,210 @@
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+.app {
+  min-height: 100vh;
+  background: #11131b;
+  color: #f5f6fa;
+}
+
+button {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.header {
+  border-bottom: 1px solid #303448;
+  background: #181b27;
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  width: min(1200px, 100% - 48px);
+  min-height: 76px;
+  margin: 0 auto;
+}
+
+.logo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.navigation {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nav-item {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #a8b0c4;
+}
+
+.nav-item:hover,
+.nav-item.active {
+  background: #2b2e42;
+  color: #fff;
+}
+
+.wallet-button,
+.primary-button,
+.secondary-button {
+  padding: 12px 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.wallet-button,
+.primary-button {
+  background: #7565ed;
+  color: #fff;
+}
+
+.wallet-button {
+  white-space: nowrap;
+}
+
+.secondary-button {
+  border-color: #4b5065;
+  background: transparent;
+  color: #fff;
+}
+
+.main {
+  width: min(1200px, 100% - 48px);
+  margin: 0 auto;
+}
+
+.hero {
+  padding: 120px 0;
+}
+
+.badge {
+  display: inline-block;
+  margin-bottom: 18px;
+  color: #a99eff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  line-height: 1.3;
+}
+
+.hero p,
+.description {
+  margin: 20px 0 0;
+  color: #a8b0c4;
+  line-height: 1.7;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.page {
+  padding: 70px 0;
+}
+
+.page h1 {
+  font-size: 2.4rem;
+}
+
+.card {
+  margin-top: 32px;
+  padding: 28px;
+  border: 1px solid #343b51;
+  border-radius: 18px;
+  background: #1c2030;
+}
+
+.form-card {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 480px);
+}
+
+.form-card label {
+  margin-bottom: 8px;
+  color: #d7dbea;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.form-card input {
+  width: 100%;
+  margin-bottom: 20px;
+  padding: 13px 14px;
+  border: 1px solid #454d64;
+  border-radius: 10px;
+  outline: none;
+  background: #121520;
+  color: #fff;
+}
+
+.form-card input:focus {
+  border-color: #a99eff;
+}
+
+.form-card input::placeholder {
+  color: #737d95;
+}
+
+.empty-state {
+  color: #a8b0c4;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  .header-inner {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 0;
+  }
+
+  .navigation {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .wallet-button {
+    margin-left: auto;
+  }
+
+  .hero {
+    padding: 80px 0;
+  }
+}
+
+a.logo,
+a.nav-item,
+a.primary-button,
+a.secondary-button {
+  text-decoration: none;
+}

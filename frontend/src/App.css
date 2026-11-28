@@ -490,3 +490,13 @@ h2 {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* 토큰 생성 화면 */
+.create-grid { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); align-items: start; gap: 20px; max-width: 1000px; }
+.create-grid .create-form { width: 100%; }
+.create-status { overflow-wrap: anywhere; line-height: 1.6; }
+.create-status h2 { margin: 10px 0 20px; }
+.create-status .secondary-button { margin-top: 12px; }
+.trade-grid { grid-template-columns: minmax(0, 480px); }
+@media (max-width: 800px) { .create-grid { grid-template-columns: 1fr; } .create-grid .create-status { margin-top: 0; } }

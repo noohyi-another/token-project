@@ -1,301 +1,270 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import {
   createPublicClient,
   createWalletClient,
   custom,
   formatUnits,
   http,
+  isAddress,
   parseAbi,
-  parseEther,
   parseUnits,
 } from 'viem'
 import 'viem/window'
 import { baseSepolia } from 'viem/chains'
 
-// Base Sepolia Uniswap V2 Router 주소
-// Router를 통해 유동성 추가와 토큰 교환을 요청할 수 있어.
+// Base Sepolia Uniswap V2 Router
 const routerAddress = '0x1689E7B1F10000AE47eBfE339a4f69dECd19F602'
 
-// WEB 토큰 컨트랙트 주소
-const tokenAddress = '0x2a751ca36e37cf97599d6f7e986cca27638098e7'
-
-// Base Sepolia WETH 주소
+// Base Sepolia WETH
 const wethAddress = '0x4200000000000000000000000000000000000006'
 
-// ERC-20 조회 및 승인 ABI
+// ERC-20 잔액 조회 및 사용 승인
 const erc20Abi = parseAbi([
   'function balanceOf(address account) view returns (uint256)',
-
   'function allowance(address owner, address spender) view returns (uint256)',
-
   'function approve(address spender, uint256 value) returns (bool)',
 ])
 
-// 유동성 공급 및 스왑 Router ABI
+// 유동성 공급 및 토큰 교환
 const routerAbi = parseAbi([
-  // 유동성 추가
-  'function addLiquidityETH(address token, uint256 amountTokenDesired, uint256 amountTokenMin, uint256 amountETHMin, address to, uint256 deadline) payable returns (uint256 amountToken, uint256 amountETH, uint256 liquidity)',
-
-  // 예상 수령량 조회
   'function getAmountsOut(uint256 amountIn, address[] path) view returns (uint256[] amounts)',
-
-  // ETH로 토큰 구매
   'function swapExactETHForTokens(uint256 amountOutMin, address[] path, address to, uint256 deadline) payable returns (uint256[] amounts)',
-
-  // 토큰을 ETH로 판매
   'function swapExactTokensForETH(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline) returns (uint256[] amounts)',
 ])
 
-// 양수 입력 및 소수점 자릿수 확인 후 최소 단위로 변환
-function parseTradeAmount(value: string): bigint | null {
-  const input = value.trim()
-  if (!/^(?:\d+(?:\.\d{1,18})?|\.\d{1,18})$/.test(input)) return null
+// 블록체인 조회용 클라이언트
+const publicClient = createPublicClient({
+  chain: baseSepolia,
+  transport: http('https://sepolia.base.org'),
+})
+
+// API에서 조회하는 토큰 정보
+
+// MetaMask 토큰 추가 요청 (거절해도 생성이나 거래 결과에는 영향 없음)
+async function watchToken(address: `0x${string}`, symbol: string, decimals: number, force = false) {
   try {
-    const amount = parseUnits(input.startsWith('.') ? `0${input}` : input, 18)
-    return amount > 0n && amount <= (1n << 256n) - 1n ? amount : null
+  const provider = window.ethereum
+  if (!provider) return false
+  const client = createWalletClient({ chain: baseSepolia, transport: custom(provider) })
+  const accounts = await client.getAddresses()
+  if (!accounts[0] || await client.getChainId() !== baseSepolia.id) return false
+  const key = `watched-token:84532:${accounts[0].toLowerCase()}:${address.toLowerCase()}`
+  if (!force && sessionStorage.getItem(key) === 'true') return true
+    const added = await client.watchAsset({ type: 'ERC20', options: { address, symbol, decimals } })
+    if (added) sessionStorage.setItem(key, 'true')
+    return added
+  } catch (error) {
+    console.error('MetaMask 토큰 추가 오류:', error)
+    return false
+  }
+}
+
+type TradeToken = {
+  token_address: string
+  name: string
+  symbol: string
+  decimals: number
+}
+
+type TradePageProps = {
+  walletAddress: string
+}
+
+// 수량 입력값을 토큰의 최소 단위로 변환
+function parseTradeAmount(value: string, decimals: number): bigint | null {
+  const input = value.trim()
+
+  // 정수 또는 소수 형식만 허용
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(input)) {
+    return null
+  }
+
+  const decimalPart = input.split('.')[1] ?? ''
+
+  // 허용 자릿수를 넘는 입력은 반올림하지 않고 거부
+  if (decimalPart.length > decimals) {
+    return null
+  }
+
+  try {
+    const normalized = input.startsWith('.') ? `0${input}` : input
+    const amount = parseUnits(normalized, decimals)
+    const maxUint256 = (1n << 256n) - 1n
+
+    if (amount <= 0n || amount > maxUint256) {
+      return null
+    }
+
+    return amount
   } catch {
     return null
   }
 }
 
-type TradePageProps = {
-    walletAddress: string
-}
-
 function TradePage({ walletAddress }: TradePageProps) {
-  // 거래 입력값 및 진행 상태
+  const [searchParams] = useSearchParams()
+  const selectedAddress = searchParams.get('token')
+
+  const [selectedToken, setSelectedToken] = useState<TradeToken | null>(null)
+  const [tokenLoading, setTokenLoading] = useState(true)
+  const [tokenError, setTokenError] = useState('')
+
   const [buyAmount, setBuyAmount] = useState('')
   const [sellAmount, setSellAmount] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
   const [message, setMessage] = useState('')
-
-  // 전송한 유동성 추가 트랜잭션의 해시를 보관해.
   const [transactionHash, setTransactionHash] = useState('')
+  const [walletNotice, setWalletNotice] = useState('')
 
-  // 고정 수량으로 WEB/ETH 유동성 공급
-  async function addLiquidity() {
-    setMessage('')
-    setTransactionHash('')
+  // URL의 토큰 주소와 DB에 등록된 토큰 비교
+  useEffect(() => {
+    let canceled = false
 
-    // 사이트에 연결된 지갑 확인
+    async function loadSelectedToken() {
+      setTokenLoading(true)
+      setTokenError('')
+      setSelectedToken(null)
+
+      if (!selectedAddress) {
+        setTokenError('토큰 둘러보기에서 거래할 토큰을 선택해 주세요.')
+        setTokenLoading(false)
+        return
+      }
+
+      if (!isAddress(selectedAddress)) {
+        setTokenError('올바르지 않은 토큰 주소예요.')
+        setTokenLoading(false)
+        return
+      }
+
+      try {
+        const response = await fetch('http://localhost:3001/api/tokens')
+
+        if (!response.ok) {
+          throw new Error('토큰 목록 조회 실패')
+        }
+
+        const tokens: TradeToken[] = await response.json()
+
+        const token = tokens.find(
+          (item) =>
+            item.token_address.toLowerCase() === selectedAddress.toLowerCase(),
+        )
+
+        if (!canceled) {
+          if (token && isAddress(token.token_address)) {
+            setSelectedToken(token)
+          } else {
+            setTokenError('등록된 토큰을 찾지 못했어요.')
+          }
+        }
+      } catch (error) {
+        console.error('토큰 조회 오류:', error)
+
+        if (!canceled) {
+          setTokenError(
+            '토큰 정보를 불러오지 못했어요. 백엔드 서버를 확인해 주세요.',
+          )
+        }
+      } finally {
+        if (!canceled) {
+          setTokenLoading(false)
+        }
+      }
+    }
+
+    loadSelectedToken()
+
+    return () => {
+      canceled = true
+    }
+  }, [selectedAddress])
+
+  // 현재 선택된 토큰 주소를 viem 주소 타입으로 확인
+  const tokenAddress =
+    selectedToken && isAddress(selectedToken.token_address)
+      ? selectedToken.token_address
+      : null
+
+  const tokenSymbol = selectedToken?.symbol ?? ''
+  const tokenDecimals = selectedToken?.decimals ?? 18
+
+  // 연결된 지갑, 계정, 네트워크 확인
+  async function getWallet() {
     if (!walletAddress) {
-      setMessage('먼저 오른쪽 위에서 지갑을 연결해 주세요.')
-      return
+      throw new Error('먼저 오른쪽 위에서 지갑을 연결해 주세요.')
     }
 
     const provider = window.ethereum
 
     if (!provider) {
-      setMessage('메타마스크를 찾을 수 없어요.')
-      return
+      throw new Error('메타마스크를 찾을 수 없어요.')
     }
 
-    setIsLoading(true)
+    const walletClient = createWalletClient({
+      chain: baseSepolia,
+      transport: custom(provider),
+    })
 
-    try {
-      const walletClient = createWalletClient({
-        chain: baseSepolia,
-        transport: custom(provider),
-      })
+    const chainId = await walletClient.getChainId()
+    const accounts = await walletClient.getAddresses()
+    const account = accounts[0]
 
-      const publicClient = createPublicClient({
-        chain: baseSepolia,
-        transport: http('https://sepolia.base.org'),
-      })
+    if (chainId !== baseSepolia.id) {
+      throw new Error('메타마스크 네트워크를 Base Sepolia로 변경해 주세요.')
+    }
 
-      const chainId = await walletClient.getChainId()
+    if (!account || account.toLowerCase() !== walletAddress.toLowerCase()) {
+      throw new Error('지갑 계정이 변경됐어요. 지갑을 다시 연결해 주세요.')
+    }
 
-      if (chainId !== baseSepolia.id) {
-        setMessage('사이트에 연결된 네트워크를 Base Sepolia로 변경해 주세요.')
-        return
-      }
+    return { walletClient, account }
+  }
 
-      const addresses = await walletClient.requestAddresses()
-      const account = addresses[0]
+  // 승인 이후에도 같은 계정과 네트워크인지 확인
+  async function checkWallet(
+    walletClient: Awaited<ReturnType<typeof getWallet>>['walletClient'],
+    account: `0x${string}`,
+  ) {
+    const chainId = await walletClient.getChainId()
+    const accounts = await walletClient.getAddresses()
 
-      if (!account) {
-        setMessage('연결된 지갑 계정을 찾을 수 없어요.')
-        return
-      }
-
-      const tokenAmount = parseUnits('10', 18)
-
-      const ethAmount = parseEther('0.00001')
-
-      const tokenBalance = await publicClient.readContract({
-        address: tokenAddress,
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [account],
-      })
-
-      if (tokenBalance < tokenAmount) {
-        setMessage('연결된 지갑에 WEB 토큰이 10개 이상 필요해요.')
-        return
-      }
-
-      const ethBalance = await publicClient.getBalance({
-        address: account,
-      })
-
-      if (ethBalance <= ethAmount) {
-        setMessage('유동성과 수수료에 사용할 테스트 ETH가 부족해요.')
-        return
-      }
-
-      const allowance = await publicClient.readContract({
-        address: tokenAddress,
-        abi: erc20Abi,
-        functionName: 'allowance',
-        args: [account, routerAddress],
-      })
-
-      if (allowance < tokenAmount) {
-        setMessage('메타마스크에서 WEB 사용 승인을 확인해 주세요.')
-
-        const approveHash = await walletClient.writeContract({
-          account,
-          address: tokenAddress,
-          abi: erc20Abi,
-          functionName: 'approve',
-          args: [routerAddress, tokenAmount],
-        })
-
-        setMessage('WEB 사용 승인이 처리되는 중이에요.')
-
-        const approveReceipt = await publicClient.waitForTransactionReceipt({
-          hash: approveHash,
-          timeout: 120_000,
-        })
-
-        if (approveReceipt.status !== 'success') {
-          setMessage('WEB 사용 승인에 실패했어요.')
-          return
-        }
-      }
-
-      const currentChainId = await walletClient.getChainId()
-      const currentAccounts = await walletClient.getAddresses()
-
-      if (
-        currentChainId !== baseSepolia.id ||
-        !currentAccounts[0] ||
-        currentAccounts[0].toLowerCase() !== account.toLowerCase()
-      ) {
-        setMessage('지갑 계정 또는 네트워크가 변경됐어요. 다시 시도해 주세요.')
-        return
-      }
-
-      const deadline = BigInt(Math.floor(Date.now() / 1000) + 20 * 60)
-
-      const minTokenAmount = (tokenAmount * 99n) / 100n
-      const minEthAmount = (ethAmount * 99n) / 100n
-
-      setMessage('유동성 추가 가능 여부를 확인하고 있어요.')
-
-      const { request } = await publicClient.simulateContract({
-        account,
-        address: routerAddress,
-        abi: routerAbi,
-        functionName: 'addLiquidityETH',
-        args: [
-          tokenAddress, // 유동성을 추가할 WEB 토큰
-          tokenAmount, // 넣고 싶은 WEB 수량
-          minTokenAmount, // 최소로 넣을 WEB 수량
-          minEthAmount, // 최소로 넣을 ETH 수량
-          account, // 유동성 공급의 대가로 받는 LP 토큰 수령자
-          deadline, // 트랜잭션 유효 시간
-        ],
-        value: ethAmount, // 함께 보낼 ETH 수량
-      })
-
-      setMessage('메타마스크에서 유동성 추가를 승인해 주세요.')
-
-      const hash = await walletClient.writeContract(request)
-
-      setTransactionHash(hash)
-
-      setMessage('트랜잭션이 전송됐어요. 처리를 기다리는 중이에요.')
-
-      const receipt = await publicClient.waitForTransactionReceipt({
-        hash,
-        timeout: 120_000,
-      })
-
-      if (receipt.status !== 'success') {
-        setMessage('유동성 추가에 실패했어요. BaseScan에서 확인해 주세요.')
-        return
-      }
-
-      setMessage('WEB/ETH 유동성 추가가 완료됐어요!')
-    } catch (error) {
-      console.error('유동성 추가 오류:', error)
-
-      setMessage(
-        '유동성 추가 중 문제가 생겼어요. 트랜잭션을 보냈다면 BaseScan에서 결과를 먼저 확인해 주세요.',
-      )
-    } finally {
-      setIsLoading(false)
+    if (
+      chainId !== baseSepolia.id ||
+      !accounts[0] ||
+      accounts[0].toLowerCase() !== account.toLowerCase()
+    ) {
+      throw new Error('지갑 계정 또는 네트워크가 변경됐어요. 다시 시도해 주세요.')
     }
   }
 
-  // ETH를 WEB으로 교환
-  async function buyWebToken() {
+  // ETH로 선택한 토큰 구매
+  async function buyToken() {
     setMessage('')
     setTransactionHash('')
 
-    // 사이트에 연결된 지갑 확인
-    if (!walletAddress) {
-      setMessage('먼저 오른쪽 위에서 지갑을 연결해 주세요.')
+    if (!tokenAddress) {
+      setMessage('거래할 토큰을 선택해 주세요.')
       return
     }
 
-    const provider = window.ethereum
+    const ethAmount = parseTradeAmount(buyAmount, 18)
 
-    if (!provider) {
-      setMessage('메타마스크를 찾을 수 없어요.')
+    if (ethAmount === null) {
+      setMessage('ETH 수량을 0보다 큰 숫자로 입력해 주세요. 소수점은 18자리까지 가능해요.')
       return
     }
 
     setIsLoading(true)
 
     try {
-      const walletClient = createWalletClient({
-        chain: baseSepolia,
-        transport: custom(provider),
-      })
-
-      const publicClient = createPublicClient({
-        chain: baseSepolia,
-        transport: http('https://sepolia.base.org'),
-      })
-
-      const chainId = await walletClient.getChainId()
-
-      if (chainId !== baseSepolia.id) {
-        setMessage('사이트에 연결된 네트워크를 Base Sepolia로 변경해 주세요.')
-        return
-      }
-
-      const addresses = await walletClient.requestAddresses()
-      const account = addresses[0]
-
-      if (!account) {
-        setMessage('연결된 지갑 계정을 찾을 수 없어요.')
-        return
-      }
-
-      const ethAmount = parseTradeAmount(buyAmount)
-
-      if (ethAmount === null) {
-        setMessage('구매할 ETH 수량을 0보다 큰 숫자로 입력해 주세요. 소수점은 18자리까지 가능해요.')
-        return
-      }
+      const { walletClient, account } = await getWallet()
 
       const path = [wethAddress, tokenAddress] as const
 
-      setMessage('현재 풀에서 받을 수 있는 WEB 수량을 조회하고 있어요.')
+      setMessage(`현재 풀에서 받을 수 있는 ${tokenSymbol} 수량을 조회하고 있어요.`)
 
       const amounts = await publicClient.readContract({
         address: routerAddress,
@@ -304,54 +273,43 @@ function TradePage({ walletAddress }: TradePageProps) {
         args: [ethAmount, path],
       })
 
-      const expectedWebAmount = amounts[1]
+      const expectedAmount = amounts[1]
 
-      if (!expectedWebAmount || expectedWebAmount <= 0n) {
-        setMessage('예상 WEB 수량을 계산하지 못했어요.')
-        return
+      if (!expectedAmount || expectedAmount <= 0n) {
+        throw new Error('예상 수령량을 계산하지 못했어요.')
       }
 
-      const minWebAmount = (expectedWebAmount * 99n) / 100n
+      // 최소 수령량: 예상 수령량의 99%
+      const minAmount = (expectedAmount * 99n) / 100n
 
-      if (minWebAmount <= 0n) {
-        setMessage('최소 수령량이 너무 작아요.')
-        return
+      if (minAmount <= 0n) {
+        throw new Error('최소 수령량이 너무 작아요.')
       }
+
+      await checkWallet(walletClient, account)
 
       const deadline = BigInt(Math.floor(Date.now() / 1000) + 20 * 60)
-
-      const currentChainId = await walletClient.getChainId()
-      const currentAccounts = await walletClient.getAddresses()
-
-      if (
-        currentChainId !== baseSepolia.id ||
-        !currentAccounts[0] ||
-        currentAccounts[0].toLowerCase() !== account.toLowerCase()
-      ) {
-        setMessage('지갑 계정 또는 네트워크가 변경됐어요. 다시 시도해 주세요.')
-        return
-      }
 
       const { request } = await publicClient.simulateContract({
         account,
         address: routerAddress,
         abi: routerAbi,
         functionName: 'swapExactETHForTokens',
-        args: [minWebAmount, path, account, deadline],
+        args: [minAmount, path, account, deadline],
         value: ethAmount,
       })
 
-      const expectedWeb = formatUnits(expectedWebAmount, 18)
-      const minWeb = formatUnits(minWebAmount, 18)
+      const expected = formatUnits(expectedAmount, tokenDecimals)
+      const minimum = formatUnits(minAmount, tokenDecimals)
 
       setMessage(
-        `예상 수령량: ${expectedWeb} WEB / 최소 수령량: ${minWeb} WEB. 메타마스크에서 거래를 확인해 주세요.`,
+        `예상 수령량: ${expected} ${tokenSymbol} / 최소 수령량: ${minimum} ${tokenSymbol}. 메타마스크에서 거래를 확인해 주세요.`,
       )
 
       const hash = await walletClient.writeContract(request)
       setTransactionHash(hash)
 
-      setMessage('구매 트랜잭션이 전송됐어요. 처리를 기다리는 중이에요.')
+      setMessage('구매 트랜잭션이 처리되는 중이에요.')
 
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
@@ -359,73 +317,46 @@ function TradePage({ walletAddress }: TradePageProps) {
       })
 
       if (receipt.status !== 'success') {
-        setMessage('거래가 실패했어요. BaseScan에서 확인해 주세요.')
-        return
+        throw new Error('구매 트랜잭션이 실패했어요.')
       }
 
-      setMessage('WEB 구매가 완료됐어요! 지갑의 WEB 잔액을 확인해 주세요.')
+      setMessage(`${tokenSymbol} 구매가 완료됐어요!`)
+      const added = await watchToken(tokenAddress, tokenSymbol, tokenDecimals)
+      setWalletNotice(added ? 'MetaMask 토큰 추가 요청이 완료됐어요.' : 'MetaMask에 추가하지 못했어요. 아래 버튼으로 다시 요청할 수 있어요.')
     } catch (error) {
-      console.error('WEB 구매 오류:', error)
+      console.error('토큰 구매 오류:', error)
+
       setMessage(
-        '구매 중 문제가 생겼어요. 거래를 전송했다면 BaseScan에서 결과를 먼저 확인해 주세요.',
+        '구매하지 못했어요. 지갑 연결과 네트워크, 풀의 유동성을 확인해 주세요. 트랜잭션을 보냈다면 BaseScan에서 결과를 먼저 확인해 주세요.',
       )
     } finally {
       setIsLoading(false)
     }
   }
 
-  // WEB 사용 승인 및 ETH 교환
-  async function sellWebToken() {
+  // 선택한 토큰을 ETH로 판매
+  async function sellToken() {
     setMessage('')
     setTransactionHash('')
 
-    // 사이트에 연결된 지갑 확인
-    if (!walletAddress) {
-      setMessage('먼저 오른쪽 위에서 지갑을 연결해 주세요.')
+    if (!tokenAddress) {
+      setMessage('거래할 토큰을 선택해 주세요.')
       return
     }
 
-    const provider = window.ethereum
+    const tokenAmount = parseTradeAmount(sellAmount, tokenDecimals)
 
-    if (!provider) {
-      setMessage('메타마스크를 찾을 수 없어요.')
+    if (tokenAmount === null) {
+      setMessage(
+        `${tokenSymbol} 수량을 0보다 큰 숫자로 입력해 주세요. 소수점은 ${tokenDecimals}자리까지 가능해요.`,
+      )
       return
     }
 
     setIsLoading(true)
 
     try {
-      const walletClient = createWalletClient({
-        chain: baseSepolia,
-        transport: custom(provider),
-      })
-
-      const publicClient = createPublicClient({
-        chain: baseSepolia,
-        transport: http('https://sepolia.base.org'),
-      })
-
-      const chainId = await walletClient.getChainId()
-
-      if (chainId !== baseSepolia.id) {
-        setMessage('사이트에 연결된 네트워크를 Base Sepolia로 변경해 주세요.')
-        return
-      }
-
-      const addresses = await walletClient.requestAddresses()
-      const account = addresses[0]
-
-      if (!account) {
-        setMessage('연결된 지갑 계정을 찾을 수 없어요.')
-        return
-      }
-
-      const tokenAmount = parseTradeAmount(sellAmount)
-
-      if (tokenAmount === null) {
-        setMessage('판매할 WEB 수량을 0보다 큰 숫자로 입력해 주세요. 소수점은 18자리까지 가능해요.')
-        return
-      }
+      const { walletClient, account } = await getWallet()
 
       const tokenBalance = await publicClient.readContract({
         address: tokenAddress,
@@ -435,8 +366,7 @@ function TradePage({ walletAddress }: TradePageProps) {
       })
 
       if (tokenBalance < tokenAmount) {
-        setMessage('판매할 WEB 수량이 지갑 잔액보다 많아요.')
-        return
+        throw new Error('판매할 토큰 수량이 지갑 잔액보다 많아요.')
       }
 
       const allowance = await publicClient.readContract({
@@ -447,7 +377,7 @@ function TradePage({ walletAddress }: TradePageProps) {
       })
 
       if (allowance < tokenAmount) {
-        setMessage('메타마스크에서 WEB 사용 승인을 확인해 주세요.')
+        setMessage(`메타마스크에서 ${tokenSymbol} 사용 승인을 확인해 주세요.`)
 
         const approveHash = await walletClient.writeContract({
           account,
@@ -457,7 +387,7 @@ function TradePage({ walletAddress }: TradePageProps) {
           args: [routerAddress, tokenAmount],
         })
 
-        setMessage('WEB 사용 승인이 처리되는 중이에요.')
+        setMessage('토큰 사용 승인이 처리되는 중이에요.')
 
         const approveReceipt = await publicClient.waitForTransactionReceipt({
           hash: approveHash,
@@ -465,22 +395,11 @@ function TradePage({ walletAddress }: TradePageProps) {
         })
 
         if (approveReceipt.status !== 'success') {
-          setMessage('WEB 사용 승인에 실패했어요.')
-          return
+          throw new Error('토큰 사용 승인에 실패했어요.')
         }
       }
 
-      const currentChainId = await walletClient.getChainId()
-      const currentAccounts = await walletClient.getAddresses()
-
-      if (
-        currentChainId !== baseSepolia.id ||
-        !currentAccounts[0] ||
-        currentAccounts[0].toLowerCase() !== account.toLowerCase()
-      ) {
-        setMessage('지갑 계정 또는 네트워크가 변경됐어요. 다시 시도해 주세요.')
-        return
-      }
+      await checkWallet(walletClient, account)
 
       const path = [tokenAddress, wethAddress] as const
 
@@ -493,18 +412,16 @@ function TradePage({ walletAddress }: TradePageProps) {
         args: [tokenAmount, path],
       })
 
-      const expectedEthAmount = amounts[1]
+      const expectedAmount = amounts[1]
 
-      if (!expectedEthAmount || expectedEthAmount <= 0n) {
-        setMessage('예상 ETH 수량을 계산하지 못했어요.')
-        return
+      if (!expectedAmount || expectedAmount <= 0n) {
+        throw new Error('예상 수령량을 계산하지 못했어요.')
       }
 
-      const minEthAmount = (expectedEthAmount * 99n) / 100n
+      const minAmount = (expectedAmount * 99n) / 100n
 
-      if (minEthAmount <= 0n) {
-        setMessage('최소 수령량이 너무 작아요.')
-        return
+      if (minAmount <= 0n) {
+        throw new Error('최소 수령량이 너무 작아요.')
       }
 
       const deadline = BigInt(Math.floor(Date.now() / 1000) + 20 * 60)
@@ -514,26 +431,20 @@ function TradePage({ walletAddress }: TradePageProps) {
         address: routerAddress,
         abi: routerAbi,
         functionName: 'swapExactTokensForETH',
-        args: [
-          tokenAmount,
-          minEthAmount,
-          path,
-          account,
-          deadline,
-        ],
+        args: [tokenAmount, minAmount, path, account, deadline],
       })
 
-      const expectedEth = formatUnits(expectedEthAmount, 18)
-      const minEth = formatUnits(minEthAmount, 18)
+      const expected = formatUnits(expectedAmount, 18)
+      const minimum = formatUnits(minAmount, 18)
 
       setMessage(
-        `예상 수령량: ${expectedEth} ETH / 최소 수령량: ${minEth} ETH. 메타마스크에서 거래를 확인해 주세요.`,
+        `예상 수령량: ${expected} ETH / 최소 수령량: ${minimum} ETH. 메타마스크에서 거래를 확인해 주세요.`,
       )
 
       const hash = await walletClient.writeContract(request)
       setTransactionHash(hash)
 
-      setMessage('판매 트랜잭션이 전송됐어요. 처리를 기다리는 중이에요.')
+      setMessage('판매 트랜잭션이 처리되는 중이에요.')
 
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
@@ -541,149 +452,137 @@ function TradePage({ walletAddress }: TradePageProps) {
       })
 
       if (receipt.status !== 'success') {
-        setMessage('판매가 실패했어요. BaseScan에서 확인해 주세요.')
-        return
+        throw new Error('판매 트랜잭션이 실패했어요.')
       }
 
-      setMessage('WEB 판매가 완료됐어요! 지갑의 잔액을 확인해 주세요.')
+      setMessage(`${tokenSymbol} 판매가 완료됐어요!`)
     } catch (error) {
-      console.error('WEB 판매 오류:', error)
+      console.error('토큰 판매 오류:', error)
+
       setMessage(
-        '판매 중 문제가 생겼어요. 거래를 전송했다면 BaseScan에서 결과를 먼저 확인해 주세요.',
+        '판매하지 못했어요. 지갑 잔액과 네트워크, 풀의 유동성을 확인해 주세요. 트랜잭션을 보냈다면 BaseScan에서 결과를 먼저 확인해 주세요.',
       )
     } finally {
       setIsLoading(false)
     }
   }
 
-    return (
+  return (
     <section className="page trade-page">
       <span className="badge">TRADE</span>
       <h1>토큰 거래</h1>
 
-      <p className="description">
-        WEB과 ETH를 교환하고 유동성을 공급해 보세요.
-      </p>
-
-      <div className="trade-grid">
-        {/* 토큰 교환 */}
-        <div className="card form-card trade-card">
-          <div className="trade-card-header">
-            <div>
-              <span className="trade-card-label">SWAP</span>
-              <h2>토큰 교환</h2>
-            </div>
-
-            <span className="network-label">Base Sepolia</span>
-          </div>
-
-          <p className="trade-card-description">
-            ETH와 WEB을 서로 교환할 수 있어요.
-          </p>
-
-          <div className="trade-section">
-            <label htmlFor="buyAmount">WEB 구매</label>
-            <p className="trade-help">사용할 ETH 수량을 입력해 주세요.</p>
-
-            <div className="amount-field">
-              <input
-                id="buyAmount"
-                type="text"
-                inputMode="decimal"
-                value={buyAmount}
-                onChange={(event) => setBuyAmount(event.target.value)}
-                placeholder="0.000001"
-                disabled={isLoading}
-              />
-              <span>ETH</span>
-            </div>
-
-            <button
-              className="primary-button trade-action"
-              type="button"
-              onClick={buyWebToken}
-              disabled={isLoading}
-            >
-              {isLoading ? '처리 중...' : 'WEB 구매하기'}
-            </button>
-          </div>
-
-          <div className="trade-divider" />
-
-          <div className="trade-section">
-            <label htmlFor="sellAmount">WEB 판매</label>
-            <p className="trade-help">판매할 WEB 수량을 입력해 주세요.</p>
-
-            <div className="amount-field">
-              <input
-                id="sellAmount"
-                type="text"
-                inputMode="decimal"
-                value={sellAmount}
-                onChange={(event) => setSellAmount(event.target.value)}
-                placeholder="0.5"
-                disabled={isLoading}
-              />
-              <span>WEB</span>
-            </div>
-
-            <button
-              className="secondary-button trade-action"
-              type="button"
-              onClick={sellWebToken}
-              disabled={isLoading}
-            >
-              {isLoading ? '처리 중...' : 'WEB 판매하기'}
-            </button>
-          </div>
+      {tokenLoading && (
+        <div className="card empty-state">
+          토큰 정보를 불러오는 중이에요...
         </div>
+      )}
 
-        {/* 유동성 공급 */}
-        <div className="card form-card liquidity-card">
-          <div className="trade-card-header">
-            <div>
-              <span className="trade-card-label">LIQUIDITY</span>
-              <h2>유동성 공급</h2>
-            </div>
-          </div>
+      {!tokenLoading && tokenError && (
+        <div className="card">
+          <p>{tokenError}</p>
+          <Link to="/tokens">토큰 둘러보기로 이동</Link>
+        </div>
+      )}
 
-          <p className="trade-card-description">
-            WEB과 ETH를 풀에 넣어 토큰 교환이 가능하도록 해요.
+      {!tokenLoading && selectedToken && tokenAddress && (
+        <>
+          <p className="description">
+            {selectedToken.name} ({tokenSymbol})과 ETH를 교환해 보세요.
           </p>
-
-          <div className="liquidity-details">
-            <div>
-              <span>토큰</span>
-              <strong>WEB</strong>
-            </div>
-            <div>
-              <span>공급할 WEB</span>
-              <strong>10 WEB</strong>
-            </div>
-            <div>
-              <span>공급할 ETH</span>
-              <strong>0.00001 ETH</strong>
-            </div>
-            <div>
-              <span>네트워크</span>
-              <strong>Base Sepolia</strong>
-            </div>
-          </div>
 
           <p className="trade-help">
-            현재 유동성 공급 수량은 테스트를 위해 고정되어 있어요.
+            선택한 토큰 주소: {tokenAddress}
           </p>
 
-          <button
-            className="primary-button trade-action"
-            type="button"
-            onClick={addLiquidity}
-            disabled={isLoading}
-          >
-            {isLoading ? '처리 중...' : '유동성 추가하기'}
-          </button>
-        </div>
-      </div>
+          <button className="secondary-button" type="button" disabled={isLoading} onClick={async () => {
+            const added = await watchToken(tokenAddress, tokenSymbol, tokenDecimals, true)
+            setWalletNotice(added ? 'MetaMask 토큰 추가 요청이 완료됐어요.' : 'MetaMask 토큰 추가가 취소되었거나 실패했어요.')
+          }}>MetaMask에 토큰 추가</button>
+          {walletNotice && <p role="status">{walletNotice}</p>}
+          <div className="trade-grid">
+            {/* 토큰 교환 */}
+            <div className="card form-card trade-card">
+              <div className="trade-card-header">
+                <div>
+                  <span className="trade-card-label">SWAP</span>
+                  <h2>토큰 교환</h2>
+                </div>
+
+                <span className="network-label">Base Sepolia</span>
+              </div>
+
+              <p className="trade-card-description">
+                ETH와 {tokenSymbol}을 서로 교환할 수 있어요.
+              </p>
+
+              <div className="trade-section">
+                <label htmlFor="buyAmount">{tokenSymbol} 구매</label>
+
+                <p className="trade-help">
+                  사용할 ETH 수량을 입력해 주세요.
+                </p>
+
+                <div className="amount-field">
+                  <input
+                    id="buyAmount"
+                    type="text"
+                    inputMode="decimal"
+                    value={buyAmount}
+                    onChange={(event) => setBuyAmount(event.target.value)}
+                    placeholder="0.000001"
+                    disabled={isLoading}
+                  />
+                  <span>ETH</span>
+                </div>
+
+                <button
+                  className="primary-button trade-action"
+                  type="button"
+                  onClick={buyToken}
+                  disabled={isLoading}
+                >
+                  {isLoading ? '처리 중...' : `${tokenSymbol} 구매하기`}
+                </button>
+              </div>
+
+              <div className="trade-divider" />
+
+              <div className="trade-section">
+                <label htmlFor="sellAmount">{tokenSymbol} 판매</label>
+
+                <p className="trade-help">
+                  판매할 {tokenSymbol} 수량을 입력해 주세요.
+                </p>
+
+                <div className="amount-field">
+                  <input
+                    id="sellAmount"
+                    type="text"
+                    inputMode="decimal"
+                    value={sellAmount}
+                    onChange={(event) => setSellAmount(event.target.value)}
+                    placeholder="0.5"
+                    disabled={isLoading}
+                  />
+                  <span>{tokenSymbol}</span>
+                </div>
+
+                <button
+                  className="secondary-button trade-action"
+                  type="button"
+                  onClick={sellToken}
+                  disabled={isLoading}
+                >
+                  {isLoading ? '처리 중...' : `${tokenSymbol} 판매하기`}
+                </button>
+              </div>
+            </div>
+
+
+          </div>
+        </>
+      )}
 
       {/* 트랜잭션 진행 상태 */}
       {(message || transactionHash) && (

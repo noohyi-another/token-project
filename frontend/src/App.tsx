@@ -256,7 +256,10 @@ function App() {
               path="/trade"
               element={<TradePage walletAddress={walletAddress} />}
             />
-            <Route path="/my-tokens" element={<MyTokensPage />} />
+            <Route
+              path="/my-tokens"
+              element={<MyTokensPage key={walletAddress} walletAddress={walletAddress} />}
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>

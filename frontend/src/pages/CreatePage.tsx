@@ -17,6 +17,8 @@ import {
   tokenFactoryAddress,
 } from '../contracts/tokenFactory'
 
+import { API_BASE_URL } from '../lib/api'
+
 // Base Sepolia Uniswap V2 Router
 const routerAddress = '0x1689E7B1F10000AE47eBfE339a4f69dECd19F602'
 
@@ -283,7 +285,7 @@ function CreatePage({ walletAddress }: CreatePageProps) {
   // 생성 트랜잭션 해시로 DB 등록 요청
   async function registerToken(hash: `0x${string}`) {
     try {
-      const response = await fetch('http://localhost:3001/api/tokens', {
+      const response = await fetch(`${API_BASE_URL}/api/tokens`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

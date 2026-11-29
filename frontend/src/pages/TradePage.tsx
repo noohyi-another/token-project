@@ -12,6 +12,8 @@ import {
 } from 'viem'
 import 'viem/window'
 import { baseSepolia } from 'viem/chains'
+import InitialLiquidity from './InitialLiquidity'
+import { API_BASE_URL } from '../lib/api'
 
 // Base Sepolia Uniswap V2 Router
 const routerAddress = '0x1689E7B1F10000AE47eBfE339a4f69dECd19F602'
@@ -140,7 +142,7 @@ function TradePage({ walletAddress }: TradePageProps) {
       }
 
       try {
-        const response = await fetch('http://localhost:3001/api/tokens')
+        const response = await fetch(`${API_BASE_URL}/api/tokens`)
 
         if (!response.ok) {
           throw new Error('토큰 목록 조회 실패')
@@ -579,7 +581,14 @@ function TradePage({ walletAddress }: TradePageProps) {
               </div>
             </div>
 
-
+            <InitialLiquidity
+                key={tokenAddress}
+                tokenAddress={tokenAddress}
+                tokenSymbol={tokenSymbol}
+                tokenDecimals={tokenDecimals}
+                walletAddress={walletAddress}
+                tradeLoading={isLoading}
+            />
           </div>
         </>
       )}

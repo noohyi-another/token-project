@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
   createPublicClient,
@@ -180,6 +180,33 @@ function PriceChart({
   error,
 }: PriceChartProps) {
   const [selectedPoint, setSelectedPoint] = useState<ChartPoint | null>(null)
+  const chartRef = useRef<HTMLDivElement>(null)
+
+  function togglePoint(point: ChartPoint) {
+    setSelectedPoint((previous) =>
+      previous?.recordedAt === point.recordedAt &&
+      previous?.priceText === point.priceText &&
+      previous?.source === point.source
+        ? null
+        : point,
+    )
+  }
+
+  useEffect(() => {
+    function clearSelection(event: PointerEvent) {
+      const target = event.target
+      if (
+        target instanceof Element &&
+        chartRef.current?.contains(target) &&
+        target.closest('[data-price-point]')
+      ) return
+
+      setSelectedPoint(null)
+    }
+
+    document.addEventListener('pointerdown', clearSelection)
+    return () => document.removeEventListener('pointerdown', clearSelection)
+  }, [])
 
   const points: ChartPoint[] = records.flatMap((record) => {
     try {
@@ -273,7 +300,7 @@ function PriceChart({
   const lastPoint = points[points.length - 1]
 
   return (
-    <div className="price-chart">
+    <div className="price-chart" ref={chartRef}>
       <div className="price-chart-heading">
         <div>
           <span className="price-chart-label">PRICE HISTORY</span>
@@ -333,12 +360,13 @@ function PriceChart({
               strokeWidth="2"
               tabIndex={0}
               role="button"
+              data-price-point="true"
               style={{ cursor: 'pointer' }}
-              onClick={() => setSelectedPoint(point)}
+              onClick={() => togglePoint(point)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
-                  setSelectedPoint(point)
+                  togglePoint(point)
                 }
               }}
               aria-label={`${formatDate(point.recordedAt)}, 1 ${symbol}당 ${point.priceText} ETH, ${sourceLabel(point.source)}`}

@@ -179,6 +179,8 @@ function PriceChart({
   loading,
   error,
 }: PriceChartProps) {
+  const [selectedPoint, setSelectedPoint] = useState<ChartPoint | null>(null)
+
   const points: ChartPoint[] = records.flatMap((record) => {
     try {
       const price = calculatePrice(
@@ -295,7 +297,7 @@ function PriceChart({
       <div className="price-chart-graph">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          role="img"
+          role="group"
           aria-label={`${symbol}의 최근 가격 기록 ${points.length}개`}
           preserveAspectRatio="none"
         >
@@ -330,6 +332,15 @@ function PriceChart({
               stroke="#1b1d2c"
               strokeWidth="2"
               tabIndex={0}
+              role="button"
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedPoint(point)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  setSelectedPoint(point)
+                }
+              }}
               aria-label={`${formatDate(point.recordedAt)}, 1 ${symbol}당 ${point.priceText} ETH, ${sourceLabel(point.source)}`}
             >
               <title>
@@ -347,6 +358,16 @@ function PriceChart({
           <span>{formatDate(lastPoint.recordedAt)}</span>
         )}
       </div>
+
+      <p className="price-chart-note" aria-live="polite">
+        {selectedPoint && points.some((point) =>
+          point.recordedAt === selectedPoint.recordedAt &&
+          point.priceText === selectedPoint.priceText &&
+          point.source === selectedPoint.source,
+        )
+          ? `${formatDate(selectedPoint.recordedAt)} · 1 ${symbol} ≈ ${selectedPoint.priceText} ETH · ${sourceLabel(selectedPoint.source)}`
+          : '차트의 점을 누르면 날짜와 가격을 볼 수 있어요.'}
+      </p>
 
       {points.length === 1 && (
         <p className="price-chart-note">

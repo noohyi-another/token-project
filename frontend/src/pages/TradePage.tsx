@@ -503,6 +503,7 @@ function TradePage({ walletAddress }: TradePageProps) {
           }}>MetaMask에 토큰 추가</button>
           {walletNotice && <p role="status">{walletNotice}</p>}
           <div className="trade-grid">
+            <div className="trade-left" style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
             {/* 토큰 교환 */}
             <div className="card form-card trade-card">
               <div className="trade-card-header">
@@ -582,19 +583,56 @@ function TradePage({ walletAddress }: TradePageProps) {
             </div>
 
             <InitialLiquidity
-                key={tokenAddress}
-                tokenAddress={tokenAddress}
-                tokenSymbol={tokenSymbol}
-                tokenDecimals={tokenDecimals}
-                walletAddress={walletAddress}
-                tradeLoading={isLoading}
+              key={tokenAddress}
+              tokenAddress={tokenAddress}
+              tokenSymbol={tokenSymbol}
+              tokenDecimals={tokenDecimals}
+              walletAddress={walletAddress}
+              tradeLoading={isLoading}
             />
+            </div>
+
+            <div className="trade-side">
+
+            <div className="card trade-progress" role="status" aria-live="polite">
+              <span className="trade-card-label">PROGRESS</span>
+              <h2>거래 진행 상황</h2>
+              {message ? <p>{message}</p> : <p>거래를 시작하면 진행 상황이 여기에 표시돼요.</p>}
+              {transactionHash && (
+                <a
+                  href={`https://sepolia.basescan.org/tx/${transactionHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  BaseScan에서 트랜잭션 확인 →
+                </a>
+              )}
+            </div>
+
+            <div className="card trade-guide">
+              <span className="trade-card-label">TRADE GUIDE</span>
+              <h2>거래 안내</h2>
+              <div className="trade-guide-item">
+                <h3>예상 수령량</h3>
+                <p>거래 버튼을 누르면 현재 풀 상태를 기준으로 조회해요. 교환 수수료와 거래에 따른 풀 가격 변화가 반영되어, 현재 가격으로 단순 계산한 수량과 다를 수 있어요.</p>
+              </div>
+              <div className="trade-guide-item">
+                <h3>최소 수령량</h3>
+                <p>조회한 예상 수령량의 99%로 설정돼요. 거래가 처리될 때 수령량이 이보다 적으면 거래가 실패할 수 있어요.</p>
+              </div>
+              <div className="trade-guide-item">
+                <h3>유동성과 수수료</h3>
+                <p>풀의 유동성에 비해 거래량이 크면 가격 영향이 커질 수 있어요. 네트워크 수수료는 별도로 테스트 ETH에서 지불해요.</p>
+              </div>
+            </div>
+            </div>
           </div>
+
         </>
       )}
 
-      {/* 트랜잭션 진행 상태 */}
-      {(message || transactionHash) && (
+      {/* 토큰 선택이 해제된 동안에도 진행 결과 표시 */}
+      {(!selectedToken || !tokenAddress) && (message || transactionHash) && (
         <div className="trade-status" role="status" aria-live="polite">
           {message && <p>{message}</p>}
 

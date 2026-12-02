@@ -665,6 +665,13 @@ function TokenCard({ token }: TokenCardProps) {
           {token.symbol}
         </p>
 
+        <div className="token-conditions">
+          <strong>토큰 발행 조건 안내</strong>
+          <p>
+            해당 플랫폼에는 추가 발행과 발행자의 전송 제한 기능이 없어요.
+          </p>
+        </div>
+
         <p>발행자: {token.creator_address}</p>
 
         <p>

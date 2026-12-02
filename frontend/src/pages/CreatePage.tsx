@@ -563,7 +563,7 @@ function CreatePage({ walletAddress }: CreatePageProps) {
 
         {initialPrice && (
           <p>
-            초기 가격: 1 {tokenSymbol.trim() || '토큰'} ≈ {initialPrice} ETH
+            입력 비율 기준 예상 가격: 1 {tokenSymbol.trim() || '토큰'} ≈ {initialPrice} ETH
           </p>
         )}
 
@@ -593,6 +593,7 @@ function CreatePage({ walletAddress }: CreatePageProps) {
         )}
 
       </div>
+      <div className="create-side">
       <div className="card create-status" role="status" aria-live="polite">
         <span className="trade-card-label">PROGRESS</span>
         <h2>진행 상황</h2>
@@ -658,6 +659,44 @@ function CreatePage({ walletAddress }: CreatePageProps) {
             </a>
           </p>
         )}
+      </div>
+
+      <div className="card create-guide">
+        <span className="trade-card-label">TOKEN GUIDE</span>
+        <h2>토큰 발행 안내</h2>
+
+        <div className="guide-item">
+          <h3>초기 발행량</h3>
+          <p>
+            토큰이 생성될 때 발행되는 전체 수량이에요.
+            생성 후에는 토큰을 추가로 발행할 수 없어요.
+          </p>
+        </div>
+
+        <div className="guide-item">
+          <h3>초기 유동성</h3>
+          <p>
+            발행한 토큰의 일부와 테스트 ETH를 유동성 풀에 공급해요.
+            풀에 공급된 자산을 통해 토큰을 거래할 수 있어요.
+          </p>
+        </div>
+
+        <div className="guide-item">
+          <h3>초기 가격</h3>
+          <p>
+            새로 생성되는 풀에서는 공급하는 토큰과 ETH의 비율로
+            초기 가격이 결정돼요.
+          </p>
+        </div>
+
+        <div className="guide-item">
+          <h3>네트워크 수수료</h3>
+          <p>
+            토큰 생성, 토큰 사용 승인, 유동성 공급에는
+            테스트 ETH가 수수료로 필요해요.
+          </p>
+        </div>
+      </div>
       </div>
       </div>
     </section>

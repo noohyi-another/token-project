@@ -498,7 +498,15 @@ h2 {
 .create-status { overflow-wrap: anywhere; line-height: 1.6; }
 .create-status h2 { margin: 10px 0 20px; }
 .create-status .secondary-button { margin-top: 12px; }
-.trade-grid { grid-template-columns: minmax(0, 480px); }
+.trade-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+@media (max-width: 800px) {
+  .trade-grid {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 800px) { .create-grid { grid-template-columns: 1fr; } .create-grid .create-status { margin-top: 0; } }
 
 /* 토큰 정보와 가격 차트 */
@@ -682,4 +690,100 @@ h2 {
     grid-template-columns: 1fr;
     gap: 24px;
   }
+}
+
+/* 토큰 생성: 진행 상황과 안내 */
+.create-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.create-guide h2 {
+  margin-top: 10px;
+  margin-bottom: 24px;
+}
+
+.guide-item + .guide-item {
+  margin-top: 22px;
+}
+
+.guide-item h3 {
+  margin: 0 0 8px;
+  color: #b5a8ff;
+  font-size: 15px;
+}
+
+.guide-item p {
+  margin: 0;
+  color: #a9adc2;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 거래 페이지 오른쪽 영역 */
+.trade-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.trade-progress h2,
+.trade-guide h2 {
+  margin-top: 10px;
+  margin-bottom: 20px;
+}
+
+.trade-progress p,
+.trade-guide-item p {
+  color: #a9adc2;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.trade-progress a {
+  display: inline-block;
+  margin-top: 8px;
+  word-break: break-all;
+}
+
+.trade-guide-item + .trade-guide-item {
+  margin-top: 22px;
+}
+
+.trade-guide-item h3 {
+  margin: 0 0 8px;
+  color: #b5a8ff;
+  font-size: 15px;
+}
+
+.trade-guide-item p {
+  margin: 0;
+}
+
+.trade-left {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.token-conditions {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid #454267;
+  border-radius: 12px;
+  background: #201f32;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.token-conditions strong {
+  color: #b5a8ff;
+}
+
+.token-conditions p {
+  margin: 6px 0 0;
+  color: #c3c5d4;
 }
